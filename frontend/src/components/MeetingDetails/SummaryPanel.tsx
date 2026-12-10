@@ -9,6 +9,7 @@ import { SummaryUpdaterButtonGroup } from './SummaryUpdaterButtonGroup';
 import Analytics from '@/lib/analytics';
 import { useEffect, useRef, useState, RefObject } from 'react';
 import { toast } from 'sonner';
+import { invoke } from '@tauri-apps/api/core';
 import { Languages, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
@@ -213,6 +214,41 @@ export function SummaryPanel({
   const isSummaryLoading = summaryStatus === 'processing' || summaryStatus === 'summarizing' || summaryStatus === 'regenerating';
   const hasSummary = hasVisibleSummaryContent(aiSummary);
 
+  const handleExport = async () => {
+    try {
+      let markdown = await summaryRef.current?.getMarkdown() || '';
+      if (!markdown.trim() && isSummaryDirty) {
+        toast.error('The current summary is empty or could not be converted to Markdown');
+        return;
+      }
+      if (!markdown.trim() && typeof aiSummary?.markdown === 'string') {
+        markdown = aiSummary.markdown;
+      }
+      if (!markdown.trim() && aiSummary) {
+        markdown = Object.entries(aiSummary)
+          .filter(([key]) => !['markdown', 'summary_json', '_section_order', 'MeetingName'].includes(key))
+          .map(([, section]) => {
+            if (section && typeof section === 'object' && 'title' in section && 'blocks' in section && Array.isArray(section.blocks)) {
+              return `## ${section.title}\n\n${section.blocks.map((block: { content?: string }) => `- ${block.content ?? ''}`).join('\n')}`;
+            }
+            return '';
+          }).filter(Boolean).join('\n\n');
+      }
+      if (!markdown.trim()) {
+        toast.error('No summary content available to export');
+        return;
+      }
+      const saved = await invoke<boolean>('export_summary_markdown', {
+        title: meetingTitle,
+        markdown,
+      });
+      if (saved) toast.success('Summary saved as Markdown');
+    } catch (error) {
+      console.error('Failed to export summary:', error);
+      toast.error('Could not save summary');
+    }
+  };
+
   const languageSlot = (
     <Popover open={langPickerOpen} onOpenChange={setLangPickerOpen}>
       <PopoverTrigger asChild>
@@ -273,6 +309,7 @@ export function SummaryPanel({
                 isDirty={isSummaryDirty}
                 onSave={onSaveAll}
                 onCopy={onCopySummary}
+                onExport={handleExport}
               />
             </div>
           )}

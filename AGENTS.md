@@ -73,5 +73,5 @@ See [build and platform setup](docs/BUILDING.md), [development commands and debu
 ## Issues, PRs, and Authorization
 
 - When preparing an issue or PR, read and follow [CONTRIBUTING.md](CONTRIBUTING.md) for duplicate searches, coordination with existing work, branch targets, review expectations, and submission requirements. Local-only edits and investigations do not require a GitHub duplicate search.
-- Do not commit, push, create issues or PRs, or post comments without explicit user authorization for that action. Permission to edit locally is not permission to publish.
+- Commit and push changes to the user’s fork when requested as part of the task. Do not create issues or PRs, or post comments, without explicit user authorization for that action.
 - Before requesting publication authorization, provide related issue/PR links, a concise change explanation, verification results, and known limitations.

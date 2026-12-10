@@ -43,6 +43,7 @@ pub mod config;
 pub mod console_utils;
 pub mod database;
 pub mod doodle;
+mod summary_export;
 pub mod notifications;
 pub mod ollama;
 pub mod onboarding;
@@ -730,6 +731,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            summary_export::export_summary_markdown,
             start_recording,
             stop_recording,
             is_recording,
