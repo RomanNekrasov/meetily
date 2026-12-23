@@ -1,5 +1,5 @@
 use crate::summary::llm_client::{generate_summary, LLMProvider};
-use crate::summary::prompts::SummaryPrompts;
+use crate::summary::prompts::{SummaryPrompts, ENGLISH_BASE_SUMMARY_INSTRUCTION};
 use crate::summary::templates::Template;
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -220,6 +220,32 @@ fn build_combine_summary_user_prompt(instructions: &str, combined_text: &str) ->
     format!("{instructions}\n\n<summaries>\n{combined_text}\n</summaries>")
 }
 
+/// The language to write the report in straight away, without an English version first.
+///
+/// Translating a finished report introduces mistakes that the transcript would have prevented.
+/// Local models keep the two steps, because small ones summarize more reliably in English.
+fn direct_output_language(
+    provider: &LLMProvider,
+    summary_language: Option<&str>,
+) -> Option<&'static str> {
+    if matches!(provider, LLMProvider::Ollama | LLMProvider::BuiltInAI) {
+        return None;
+    }
+    summary_language
+        .and_then(language_name_from_code)
+        .filter(|name| *name != "English")
+}
+
+/// Replaces the English rule in the instructions with one for the requested language.
+fn in_output_language(instructions: &str, language: &str) -> String {
+    instructions.replace(
+        ENGLISH_BASE_SUMMARY_INSTRUCTION,
+        &format!(
+            "**Write the entire report in {language}, including the title and all headings. Translate the section titles of the template. Keep names, product names and established technical terms as they are used in the transcript.**"
+        ),
+    )
+}
+
 fn build_final_report_system_prompt(
     instructions: &str,
     section_instructions: &str,
@@ -339,7 +365,8 @@ pub fn extract_meeting_name_from_markdown(markdown: &str) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct GeneratedMeetingSummary {
     pub final_markdown: String,
-    pub english_markdown: String,
+    /// Kept to translate from later. None when the report was not written in English first.
+    pub english_markdown: Option<String>,
     pub successful_chunk_count: i64,
     pub reasoning_stripped: bool,
     pub normalization_fallback: bool,
@@ -372,6 +399,13 @@ pub(crate) async fn generate_meeting_summary(
         return Err("Summary generation was cancelled".to_string());
     }
     info!("Starting summary generation with provider: {:?}, model: {}", provider, model_name);
+
+    let direct_language = direct_output_language(provider, summary_language);
+    let cached_english = cached_english.filter(|_| direct_language.is_none());
+    let final_report_instructions = match direct_language {
+        Some(language) => in_output_language(&prompts.final_report, language),
+        None => prompts.final_report.clone(),
+    };
 
     let total_tokens = rough_token_count(text);
     let (mut english_markdown, successful_chunk_count, mut reasoning_stripped) =
@@ -479,7 +513,7 @@ pub(crate) async fn generate_meeting_summary(
 
             info!("Generating final markdown report with template: {}", template_id);
             let final_system_prompt = build_final_report_system_prompt(
-                &prompts.final_report,
+                &final_report_instructions,
                 &template.to_section_instructions(),
                 &template.to_markdown_structure(),
             );
@@ -501,6 +535,16 @@ pub(crate) async fn generate_meeting_summary(
             require_visible_markdown("Final summary", &cleaned)?;
             (cleaned.markdown, successful_chunk_count, stage_reasoning_stripped)
         };
+
+    if direct_language.is_some() {
+        return Ok(GeneratedMeetingSummary {
+            final_markdown: english_markdown,
+            english_markdown: None,
+            successful_chunk_count,
+            reasoning_stripped,
+            normalization_fallback: false,
+        });
+    }
 
     let (final_markdown, normalization_fallback) =
         match resolve_final_language_action(summary_language, detected_transcript_language) {
@@ -535,7 +579,7 @@ pub(crate) async fn generate_meeting_summary(
 
     Ok(GeneratedMeetingSummary {
         final_markdown,
-        english_markdown,
+        english_markdown: Some(english_markdown),
         successful_chunk_count,
         reasoning_stripped,
         normalization_fallback,
@@ -632,7 +676,6 @@ async fn normalize_markdown_to_english(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::summary::prompts::ENGLISH_BASE_SUMMARY_INSTRUCTION;
 
     #[test]
     fn chunk_text_preserves_content_after_early_sentence_boundary() {
@@ -774,6 +817,18 @@ mod tests {
         let cancellation_token = CancellationToken::new();
         cancellation_token.cancel();
         assert!(!should_retry_chunk_failure(1, Some(&cancellation_token)));
+    }
+
+    #[test]
+    fn cloud_models_write_directly_in_the_requested_language() {
+        assert_eq!(direct_output_language(&LLMProvider::CustomOpenAI, Some("nl")), Some("Dutch"));
+        assert_eq!(direct_output_language(&LLMProvider::CustomOpenAI, Some("en-GB")), None);
+        assert_eq!(direct_output_language(&LLMProvider::CustomOpenAI, None), None);
+        assert_eq!(direct_output_language(&LLMProvider::Ollama, Some("nl")), None);
+
+        let prompt = in_output_language(&SummaryPrompts::default().final_report, "Dutch");
+        assert!(prompt.contains("entire report in Dutch"));
+        assert!(!prompt.contains(ENGLISH_BASE_SUMMARY_INSTRUCTION));
     }
 
     // resolve_cached_english matrix -------------------------------------------

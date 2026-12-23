@@ -15,7 +15,7 @@ import Analytics from '@/lib/analytics';
 import { useEffect, useRef, useState, RefObject } from 'react';
 import { toast } from 'sonner';
 import { invoke } from '@tauri-apps/api/core';
-import { Languages, ChevronDown } from 'lucide-react';
+import { Check, Languages, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { LanguagePickerPopover } from '@/components/LanguagePickerPopover';
@@ -344,6 +344,25 @@ export function SummaryPanel({
         onConfirm={() => { void affineExport.confirmSend(); }}
         onCancel={affineExport.cancelSend}
       />
+
+      {affineExport.lastExport && (
+        <p className="flex flex-wrap items-center gap-x-2 border-b border-gray-200 px-6 py-2 text-sm text-gray-600">
+          <Check className="h-4 w-4 text-green-600" aria-hidden />
+          Sent to AFFiNE on {new Date(affineExport.lastExport.sentAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+          {affineExport.lastExport.url && (
+            <button
+              type="button"
+              className="text-blue-600 hover:underline"
+              onClick={() => {
+                invoke('open_external_url', { url: affineExport.lastExport?.url })
+                  .catch(error => toast.error('Could not open AFFiNE', { description: String(error) }));
+              }}
+            >
+              Open page
+            </button>
+          )}
+        </p>
+      )}
 
       {summaryVersions.length > 1 && !isSummaryLoading && (
         <div role="group" aria-label="Summaries of this meeting" className="flex flex-wrap gap-2 border-b border-gray-200 px-6 py-2">

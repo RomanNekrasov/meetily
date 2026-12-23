@@ -7,7 +7,7 @@ mod mcp;
 
 use crate::database::repositories::{meeting::MeetingsRepository, tag::TagsRepository};
 use crate::state::AppState;
-use chrono::Utc;
+use chrono::{DateTime, Local, NaiveTime, TimeZone, Utc};
 use mcp::McpClient;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -19,6 +19,8 @@ pub struct AffineConfig {
     /// Program that starts the MCP server
     pub command: String,
     pub args: Vec<String>,
+    /// Address of AFFiNE in the browser, only used to link to sent pages
+    pub base_url: String,
     /// Page that contains the table, and the table block on that page
     pub doc_id: String,
     pub database_block_id: String,
@@ -26,6 +28,9 @@ pub struct AffineConfig {
     pub type_column: String,
     pub type_value: String,
     pub date_column: String,
+    /// Get the moment of sending, for tables that keep these times in ordinary date columns
+    pub created_column: String,
+    pub edited_column: String,
     pub tags_column: String,
 }
 
@@ -41,11 +46,14 @@ impl AffineConfig {
         Self {
             command: trim(self.command),
             args: self.args.into_iter().map(trim).filter(|arg| !arg.is_empty()).collect(),
+            base_url: trim(self.base_url),
             doc_id: trim(self.doc_id),
             database_block_id: trim(self.database_block_id),
             type_column: trim(self.type_column),
             type_value: trim(self.type_value),
             date_column: trim(self.date_column),
+            created_column: trim(self.created_column),
+            edited_column: trim(self.edited_column),
             tags_column: trim(self.tags_column),
         }
     }
@@ -106,6 +114,15 @@ fn find_column<'a>(columns: &'a [Column], name: &str) -> Result<&'a Column, Stri
         .ok_or_else(|| format!("The AFFiNE table has no column named \"{name}\"."))
 }
 
+/// Midnight of that day, which is how AFFiNE stores a date without a time.
+fn start_of_day_ms<Tz: TimeZone>(moment: DateTime<Tz>) -> i64 {
+    moment
+        .with_time(NaiveTime::MIN)
+        .earliest()
+        .unwrap_or(moment)
+        .timestamp_millis()
+}
+
 /// Cells for the new row. Tags are only used when the table already has an option with that name,
 /// because AFFiNE would otherwise add a new option to the table for everyone.
 fn build_cells(
@@ -113,6 +130,7 @@ fn build_cells(
     columns: &[Column],
     title: &str,
     date_ms: i64,
+    now_ms: i64,
     tags: &[String],
 ) -> Result<Map<String, Value>, String> {
     let title_column = columns
@@ -125,9 +143,15 @@ fn build_cells(
         let column = find_column(columns, &config.type_column)?;
         cells.insert(column.name.clone(), json!([config.type_value]));
     }
-    if !config.date_column.is_empty() {
-        let column = find_column(columns, &config.date_column)?;
-        cells.insert(column.name.clone(), json!(date_ms));
+    for (name, value) in [
+        (&config.date_column, date_ms),
+        (&config.created_column, now_ms),
+        (&config.edited_column, now_ms),
+    ] {
+        if !name.is_empty() {
+            let column = find_column(columns, name)?;
+            cells.insert(column.name.clone(), json!(value));
+        }
     }
     if !config.tags_column.is_empty() {
         let column = find_column(columns, &config.tags_column)?;
@@ -144,6 +168,19 @@ fn build_cells(
     Ok(cells)
 }
 
+struct NewPage {
+    workspace_id: Option<String>,
+    doc_id: String,
+}
+
+/// Link to a page, or None when the address or workspace is unknown.
+fn page_url(base_url: &str, page: &NewPage) -> Option<String> {
+    let base_url = base_url.trim_end_matches('/');
+    let workspace_id = page.workspace_id.as_deref()?;
+    (base_url.starts_with("https://") || base_url.starts_with("http://"))
+        .then(|| format!("{base_url}/workspace/{workspace_id}/{}", page.doc_id))
+}
+
 async fn send(
     client: &mut McpClient,
     config: &AffineConfig,
@@ -151,10 +188,10 @@ async fn send(
     markdown: &str,
     date_ms: i64,
     tags: &[String],
-) -> Result<String, String> {
+) -> Result<NewPage, String> {
     // Checks the table first, so a wrong setting does not leave a loose page behind.
     let columns = read_columns(client, config).await?;
-    let cells = build_cells(config, &columns, title, date_ms, tags)?;
+    let cells = build_cells(config, &columns, title, date_ms, Utc::now().timestamp_millis(), tags)?;
 
     let page = client
         .call_tool("create_doc_from_markdown", json!({ "title": title, "markdown": markdown }))
@@ -175,7 +212,10 @@ async fn send(
         )
         .await
         .map_err(|e| format!("The page \"{title}\" was created in AFFiNE, but adding it to the table failed: {e}"))?;
-    Ok(doc_id)
+    Ok(NewPage {
+        workspace_id: page["workspaceId"].as_str().map(str::to_string),
+        doc_id,
+    })
 }
 
 #[tauri::command]
@@ -204,7 +244,13 @@ pub async fn api_test_affine_config(config: AffineConfig) -> Result<Vec<String>,
     let columns = read_columns(&mut client, &config).await;
     client.close().await;
     let columns = columns?;
-    for name in [&config.type_column, &config.date_column, &config.tags_column] {
+    for name in [
+        &config.type_column,
+        &config.date_column,
+        &config.created_column,
+        &config.edited_column,
+        &config.tags_column,
+    ] {
         if !name.is_empty() {
             find_column(&columns, name)?;
         }
@@ -212,15 +258,44 @@ pub async fn api_test_affine_config(config: AffineConfig) -> Result<Vec<String>,
     Ok(columns.into_iter().map(|column| column.name).collect())
 }
 
-/// How often this meeting was already sent to AFFiNE
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct AffineExport {
+    pub url: Option<String>,
+    #[sqlx(rename = "created_at")]
+    pub sent_at: DateTime<Utc>,
+}
+
+async fn list_exports(pool: &SqlitePool, meeting_id: &str) -> Result<Vec<AffineExport>, sqlx::Error> {
+    sqlx::query_as("SELECT url, created_at FROM affine_exports WHERE meeting_id = ? ORDER BY created_at DESC")
+        .bind(meeting_id)
+        .fetch_all(pool)
+        .await
+}
+
+async fn record_export(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    page: &NewPage,
+    export: &AffineExport,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO affine_exports (meeting_id, doc_id, url, created_at) VALUES (?, ?, ?, ?)")
+        .bind(meeting_id)
+        .bind(&page.doc_id)
+        .bind(&export.url)
+        .bind(export.sent_at)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// When this meeting was sent to AFFiNE, latest first
 #[tauri::command]
-pub async fn api_count_affine_exports(
+pub async fn api_list_affine_exports(
     state: tauri::State<'_, AppState>,
     meeting_id: String,
-) -> Result<i64, String> {
-    sqlx::query_scalar("SELECT COUNT(*) FROM affine_exports WHERE meeting_id = ?")
-        .bind(meeting_id)
-        .fetch_one(state.db_manager.pool())
+) -> Result<Vec<AffineExport>, String> {
+    list_exports(state.db_manager.pool(), &meeting_id)
         .await
         .map_err(|e| format!("Failed to load AFFiNE exports: {e}"))
 }
@@ -232,7 +307,7 @@ pub async fn api_send_meeting_to_affine(
     meeting_id: String,
     title: String,
     markdown: String,
-) -> Result<String, String> {
+) -> Result<AffineExport, String> {
     let pool = state.db_manager.pool();
     let config = load_config(pool).await?;
     if !config.is_complete() {
@@ -252,23 +327,18 @@ pub async fn api_send_meeting_to_affine(
         &config,
         title.trim(),
         &markdown,
-        meeting.created_at.0.timestamp_millis(),
+        start_of_day_ms(meeting.created_at.0.with_timezone(&Local)),
         &tags,
     )
     .await;
     client.close().await;
-    let doc_id = sent?;
+    let page = sent?;
 
-    if let Err(error) = sqlx::query("INSERT INTO affine_exports (meeting_id, doc_id, created_at) VALUES (?, ?, ?)")
-        .bind(&meeting_id)
-        .bind(&doc_id)
-        .bind(Utc::now())
-        .execute(pool)
-        .await
-    {
+    let export = AffineExport { url: page_url(&config.base_url, &page), sent_at: Utc::now() };
+    if let Err(error) = record_export(pool, &meeting_id, &page, &export).await {
         log::warn!("Meeting {} was sent to AFFiNE, but this could not be recorded: {}", meeting_id, error);
     }
-    Ok(doc_id)
+    Ok(export)
 }
 
 #[cfg(test)]
@@ -281,6 +351,7 @@ mod tests {
             { "name": "Project", "options": [{ "value": "AI platform" }, { "value": "HR" }] },
             { "name": "Type" },
             { "name": "Date" },
+            { "name": "Created" },
         ]))
         .unwrap()
     }
@@ -290,6 +361,7 @@ mod tests {
             type_column: "Type".into(),
             type_value: "Meeting".into(),
             date_column: "Date".into(),
+            created_column: "Created".into(),
             tags_column: "Project".into(),
             ..Default::default()
         }
@@ -298,20 +370,49 @@ mod tests {
     #[test]
     fn fills_configured_columns_and_only_known_tags() {
         let tags = ["ai platform".to_string(), "unknown".to_string()];
-        let cells = build_cells(&config(), &columns(), "Overleg", 5, &tags).unwrap();
+        let cells = build_cells(&config(), &columns(), "Overleg", 5, 9, &tags).unwrap();
         assert_eq!(
             Value::Object(cells),
-            json!({ "Name": "Overleg", "Type": ["Meeting"], "Date": 5, "Project": ["AI platform"] })
+            json!({ "Name": "Overleg", "Type": ["Meeting"], "Date": 5, "Created": 9, "Project": ["AI platform"] })
         );
-        let cells = build_cells(&AffineConfig::default(), &columns(), "Overleg", 5, &tags).unwrap();
+        let cells = build_cells(&AffineConfig::default(), &columns(), "Overleg", 5, 9, &tags).unwrap();
         assert_eq!(Value::Object(cells), json!({ "Name": "Overleg" }));
     }
 
     #[test]
     fn names_a_configured_column_that_does_not_exist() {
         let config = AffineConfig { date_column: "Datum".into(), ..config() };
-        let error = build_cells(&config, &columns(), "Overleg", 5, &[]).unwrap_err();
+        let error = build_cells(&config, &columns(), "Overleg", 5, 9, &[]).unwrap_err();
         assert!(error.contains("\"Datum\""));
+    }
+
+    #[test]
+    fn a_meeting_date_has_no_time() {
+        let meeting = DateTime::parse_from_rfc3339("2026-12-10T10:05:00+01:00").unwrap();
+        let midnight = DateTime::parse_from_rfc3339("2026-12-10T00:00:00+01:00").unwrap();
+        assert_eq!(start_of_day_ms(meeting), midnight.timestamp_millis());
+    }
+
+    #[tokio::test]
+    async fn remembers_when_and_where_a_meeting_was_sent() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES ('m', 'M', '', '')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(list_exports(&pool, "m").await.unwrap(), []);
+
+        let page = NewPage { workspace_id: Some("w".into()), doc_id: "d".into() };
+        let export = AffineExport { url: page_url("https://affine.test/", &page), sent_at: Utc::now() };
+        assert_eq!(export.url.as_deref(), Some("https://affine.test/workspace/w/d"));
+        assert_eq!(page_url("", &page), None);
+        record_export(&pool, "m", &page, &export).await.unwrap();
+        assert_eq!(list_exports(&pool, "m").await.unwrap(), [export]);
     }
 
     #[test]

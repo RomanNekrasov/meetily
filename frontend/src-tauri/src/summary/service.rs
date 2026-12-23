@@ -146,7 +146,7 @@ fn normalise_summary_language_for_cache(summary_language: Option<&str>) -> Optio
 
 fn build_summary_result_json(
     final_markdown: &str,
-    english_markdown: &str,
+    english_markdown: Option<&str>,
     source: SummaryCacheSource,
     output_language: Option<&str>,
     reasoning_stripped: bool,
@@ -159,21 +159,24 @@ fn build_summary_result_json(
         return Err("Final summary contains no visible content after title removal".to_string());
     }
 
-    let cleaned_english = clean_llm_markdown_detailed(english_markdown);
-    require_visible_markdown("English summary", &cleaned_english)?;
-
-    Ok(serde_json::json!({
+    let mut result = serde_json::json!({
         "markdown": markdown,
-        ENGLISH_CACHE_FIELD: EnglishSummaryCache {
+        "reasoning_stripped": reasoning_stripped || cleaned_final.reasoning_stripped,
+        "normalization_fallback": normalization_fallback,
+    });
+    if let Some(english_markdown) = english_markdown {
+        let cleaned_english = clean_llm_markdown_detailed(english_markdown);
+        require_visible_markdown("English summary", &cleaned_english)?;
+        if cleaned_english.reasoning_stripped {
+            result["reasoning_stripped"] = serde_json::Value::Bool(true);
+        }
+        result[ENGLISH_CACHE_FIELD] = serde_json::json!(EnglishSummaryCache {
             markdown: cleaned_english.markdown,
             source,
             output_language: normalise_summary_language_for_cache(output_language),
-        },
-        "reasoning_stripped": reasoning_stripped
-            || cleaned_final.reasoning_stripped
-            || cleaned_english.reasoning_stripped,
-        "normalization_fallback": normalization_fallback,
-    }))
+        });
+    }
+    Ok(result)
 }
 
 /// Parses a `summary_processes.result` JSON blob and extracts a cached English
@@ -639,7 +642,7 @@ impl SummaryService {
                 );
                 let result_json = match build_summary_result_json(
                     &generated.final_markdown,
-                    &generated.english_markdown,
+                    generated.english_markdown.as_deref(),
                     cache_source,
                     summary_language.as_deref(),
                     generated.reasoning_stripped,
@@ -675,9 +678,11 @@ impl SummaryService {
                         {
                             error!("Failed to keep summary version for {}: {}", meeting_id, error);
                         }
+                        // A second summary, such as a detailed report next to a short one, keeps
+                        // the title the meeting is known by.
                         if let Some(name) =
                             extract_meeting_name_from_markdown(&generated.final_markdown)
-                                .filter(|name| !name.is_empty())
+                                .filter(|name| !name.is_empty() && previous_result.is_none())
                         {
                             if let Err(error) =
                                 MeetingsRepository::update_meeting_name(&pool, &meeting_id, &name)
@@ -932,7 +937,7 @@ mod tests {
         let source = sample_cache_source();
         let raw = build_summary_result_json(
             "# Reunion\n## Points\nBonjour",
-            "# Meeting\n## Points\nHello",
+            Some("# Meeting\n## Points\nHello"),
             source.clone(),
             Some("fr"),
             false,
@@ -952,7 +957,7 @@ mod tests {
         let source = sample_cache_source();
         let raw = build_summary_result_json(
             "# Reunion\n## Points\nBonjour",
-            "# Meeting\n## Points\nHello",
+            Some("# Meeting\n## Points\nHello"),
             source.clone(),
             Some("fr"),
             false,
@@ -973,7 +978,7 @@ mod tests {
         let template_fingerprint = source.template_fingerprint.clone();
         let raw = build_summary_result_json(
             "# Reunion\n## Points\nBonjour",
-            "# Meeting\n## Points\nHello",
+            Some("# Meeting\n## Points\nHello"),
             source,
             Some("fr"),
             false,
@@ -1096,7 +1101,7 @@ mod tests {
         let source = sample_cache_source();
         let raw = build_summary_result_json(
             "# Reunion\n## Points\nBonjour",
-            "# Meeting\n## Points\nHello",
+            Some("# Meeting\n## Points\nHello"),
             source.clone(),
             Some("fr"),
             false,
@@ -1121,7 +1126,7 @@ mod tests {
         let source = sample_cache_source();
         let raw = build_summary_result_json(
             "# Reunion\n## Points\nBonjour",
-            "# Meeting\n## Points\nHello",
+            Some("# Meeting\n## Points\nHello"),
             source.clone(),
             Some("fr"),
             false,
@@ -1145,7 +1150,7 @@ mod tests {
     fn test_result_json_strips_display_markdown_but_keeps_cache_title() {
         let result = build_summary_result_json(
             "# Translated Title\n## Decisions\nDone",
-            "# English Title\n## Decisions\nDone",
+            Some("# English Title\n## Decisions\nDone"),
             sample_cache_source(),
             Some("fr"),
             false,
@@ -1161,11 +1166,20 @@ mod tests {
     }
 
     #[test]
+    fn result_json_has_no_english_cache_when_written_directly() {
+        let result =
+            build_summary_result_json("# Titel\nTekst", None, sample_cache_source(), Some("nl"), false, false)
+                .unwrap();
+        assert_eq!(result["markdown"], "Tekst");
+        assert!(result.get(ENGLISH_CACHE_FIELD).is_none());
+    }
+
+    #[test]
     fn result_json_rejects_title_only_display_markdown() {
         assert_eq!(
             build_summary_result_json(
                 "# Title",
-                "# Title",
+                Some("# Title"),
                 sample_cache_source(),
                 None,
                 false,
@@ -1179,7 +1193,7 @@ mod tests {
     fn result_json_never_persists_reasoning_text() {
         let result = build_summary_result_json(
             "# Title\nVisible",
-            "# Title\nVisible",
+            Some("# Title\nVisible"),
             sample_cache_source(),
             None,
             true,

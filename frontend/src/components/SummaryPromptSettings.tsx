@@ -35,7 +35,7 @@ const NEW_TEMPLATE = 'new';
 const GENERAL_PROMPTS: Record<string, { title: string; description: string }> = {
   final_report: {
     title: 'Final summary',
-    description: 'Used for every summary, together with the sections of the selected template.',
+    description: 'Used for every summary, together with the sections of the selected template. Cloud models get the language of the meeting instead of the English rule.',
   },
   chunk: {
     title: 'Part of a long meeting',

@@ -12,11 +12,14 @@ import type { AffineConfig } from '@/lib/affine';
 type TextField = Exclude<keyof AffineConfig, 'args'>;
 
 const FIELDS: { key: TextField; label: string; hint: string }[] = [
+  { key: 'baseUrl', label: 'AFFiNE address (optional)', hint: 'Used to link to the pages you sent, such as https://affine.example.com.' },
   { key: 'docId', label: 'Page ID', hint: 'The page that contains the table: the last part of its link.' },
   { key: 'databaseBlockId', label: 'Table ID', hint: 'The block ID of the table on that page.' },
   { key: 'typeColumn', label: 'Type column (optional)', hint: 'Column that says what kind of page it is.' },
   { key: 'typeValue', label: 'Type value (optional)', hint: 'What to fill in there for a meeting.' },
   { key: 'dateColumn', label: 'Date column (optional)', hint: 'Gets the date of the meeting.' },
+  { key: 'createdColumn', label: 'Created column (optional)', hint: 'Gets the moment of sending.' },
+  { key: 'editedColumn', label: 'Last edited column (optional)', hint: 'Also gets the moment of sending.' },
   { key: 'tagsColumn', label: 'Tags column (optional)', hint: 'Gets the meeting tags that already exist as an option in the table.' },
 ];
 
