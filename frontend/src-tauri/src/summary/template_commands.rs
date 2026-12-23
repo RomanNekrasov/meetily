@@ -123,6 +123,50 @@ pub async fn api_validate_template<R: Runtime>(
     }
 }
 
+/// Full template content for the template editor
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditableTemplate {
+    pub id: String,
+    pub template: templates::Template,
+    /// The user has their own version of this template
+    pub is_customized: bool,
+    /// The app ships this template, so it can be restored but not deleted
+    pub has_default: bool,
+}
+
+/// Gets a template with its full prompts for editing
+#[tauri::command]
+pub async fn api_get_template(template_id: String) -> Result<EditableTemplate, String> {
+    Ok(EditableTemplate {
+        template: templates::get_template(&template_id)?,
+        is_customized: templates::has_custom_template(&template_id),
+        has_default: templates::has_default_template(&template_id),
+        id: template_id,
+    })
+}
+
+/// Saves a template. Without an id, a new template is created. Returns the template id.
+#[tauri::command]
+pub async fn api_save_template(
+    template_id: Option<String>,
+    template: templates::Template,
+) -> Result<String, String> {
+    let template_id =
+        template_id.unwrap_or_else(|| format!("custom_{}", uuid::Uuid::new_v4().simple()));
+    templates::save_custom_template(&template_id, &template)?;
+    info!("Saved template '{}'", template_id);
+    Ok(template_id)
+}
+
+/// Deletes the user's version of a template, which restores the default if there is one
+#[tauri::command]
+pub async fn api_delete_template(template_id: String) -> Result<(), String> {
+    templates::delete_custom_template(&template_id)?;
+    info!("Deleted custom template '{}'", template_id);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

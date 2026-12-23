@@ -8,6 +8,7 @@ use crate::summary::processor::{
     clean_llm_markdown_detailed, extract_meeting_name_from_markdown, generate_meeting_summary,
     language_name_from_code, require_visible_markdown,
 };
+use crate::summary::prompts::SummaryPrompts;
 use crate::summary::templates::{self, Template};
 use crate::ollama::metadata::ModelMetadataCache;
 use crate::utils::url_origin_for_log;
@@ -126,11 +127,14 @@ fn build_summary_cache_source(
     }
 }
 
-fn template_cache_fingerprint(template: &Template) -> String {
+fn template_cache_fingerprint(template: &Template, prompts: &SummaryPrompts) -> String {
     let rendered_template = format!(
-        "{}\n---SECTION-INSTRUCTIONS---\n{}",
+        "{}\n---SECTION-INSTRUCTIONS---\n{}\n---PROMPTS---\n{}\n---\n{}\n---\n{}",
         template.to_markdown_structure(),
-        template.to_section_instructions()
+        template.to_section_instructions(),
+        prompts.final_report,
+        prompts.chunk,
+        prompts.combine
     );
     stable_text_fingerprint(&rendered_template)
 }
@@ -503,7 +507,15 @@ impl SummaryService {
                 return;
             }
         };
-        let template_fingerprint = template_cache_fingerprint(&template);
+        let prompts = match SummaryPrompts::load(&pool).await {
+            Ok(prompts) => prompts,
+            Err(e) => {
+                let err_msg = format!("Failed to load summary prompts: {}", e);
+                Self::fail_and_cleanup(&pool, &meeting_id, started_at, &err_msg).await;
+                return;
+            }
+        };
+        let template_fingerprint = template_cache_fingerprint(&template, &prompts);
 
         let cache_source = build_summary_cache_source(
             &text,
@@ -557,6 +569,7 @@ impl SummaryService {
             &custom_prompt,
             &template_id,
             &template,
+            &prompts,
             token_threshold,
             ollama_endpoint.as_deref(),
             custom_openai_endpoint.as_deref(),
@@ -824,9 +837,23 @@ mod tests {
 
     #[test]
     fn test_template_cache_fingerprint_changes_with_rendered_template() {
+        let prompts = SummaryPrompts::default();
         assert_ne!(
-            template_cache_fingerprint(&test_template("Summary")),
-            template_cache_fingerprint(&test_template("Decisions"))
+            template_cache_fingerprint(&test_template("Summary"), &prompts),
+            template_cache_fingerprint(&test_template("Decisions"), &prompts)
+        );
+    }
+
+    #[test]
+    fn test_template_cache_fingerprint_changes_with_prompts() {
+        let template = test_template("Summary");
+        let changed = SummaryPrompts {
+            final_report: "Write short reports.".to_string(),
+            ..SummaryPrompts::default()
+        };
+        assert_ne!(
+            template_cache_fingerprint(&template, &SummaryPrompts::default()),
+            template_cache_fingerprint(&template, &changed)
         );
     }
 

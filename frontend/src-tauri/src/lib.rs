@@ -879,6 +879,12 @@ pub fn run() {
             summary::template_commands::api_list_templates,
             summary::template_commands::api_get_template_details,
             summary::template_commands::api_validate_template,
+            summary::template_commands::api_get_template,
+            summary::template_commands::api_save_template,
+            summary::template_commands::api_delete_template,
+            // Summary prompt commands
+            summary::prompts::api_get_summary_prompts,
+            summary::prompts::api_save_summary_prompt,
             // Built-in AI commands
             summary::summary_engine::commands::builtin_ai_list_models,
             summary::summary_engine::commands::builtin_ai_get_model_info,

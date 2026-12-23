@@ -1,6 +1,6 @@
 use super::defaults;
 use super::types::Template;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use log::{debug, info, warn};
 use once_cell::sync::Lazy;
 use std::sync::RwLock;
@@ -115,6 +115,68 @@ pub fn get_template(template_id: &str) -> Result<Template, String> {
 
     // Parse and validate
     validate_and_parse_template(&json_content)
+}
+
+/// Template ids become file names, so only allow characters that are safe in a path
+fn validate_template_id(template_id: &str) -> Result<(), String> {
+    let is_valid = !template_id.is_empty()
+        && template_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if is_valid {
+        Ok(())
+    } else {
+        Err(format!("Invalid template id '{}'", template_id))
+    }
+}
+
+fn save_template_to(dir: &Path, template_id: &str, template: &Template) -> Result<(), String> {
+    validate_template_id(template_id)?;
+    template.validate()?;
+    let json = serde_json::to_string_pretty(template)
+        .map_err(|e| format!("Failed to serialize template: {}", e))?;
+
+    // Write to a temporary file first, so a failed write never damages the existing template
+    let write = || -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let temp_path = dir.join(format!("{}.json.tmp", template_id));
+        std::fs::write(&temp_path, json)?;
+        std::fs::rename(&temp_path, dir.join(format!("{}.json", template_id)))
+    };
+    write().map_err(|e| format!("Failed to save template: {}", e))
+}
+
+fn delete_template_from(dir: &Path, template_id: &str) -> Result<(), String> {
+    validate_template_id(template_id)?;
+    match std::fs::remove_file(dir.join(format!("{}.json", template_id))) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("Failed to delete template: {}", e)),
+    }
+}
+
+/// Save a template to the user's custom templates directory, overriding a default with the same id
+pub fn save_custom_template(template_id: &str, template: &Template) -> Result<(), String> {
+    let dir = get_custom_templates_dir().ok_or("Could not find the templates directory")?;
+    save_template_to(&dir, template_id, template)
+}
+
+/// Delete the user's version of a template. A default template with the same id becomes active again.
+pub fn delete_custom_template(template_id: &str) -> Result<(), String> {
+    let dir = get_custom_templates_dir().ok_or("Could not find the templates directory")?;
+    delete_template_from(&dir, template_id)
+}
+
+/// Whether the user has their own version of this template
+pub fn has_custom_template(template_id: &str) -> bool {
+    get_custom_templates_dir()
+        .is_some_and(|dir| dir.join(format!("{}.json", template_id)).exists())
+}
+
+/// Whether the app ships a template with this id
+pub fn has_default_template(template_id: &str) -> bool {
+    defaults::get_builtin_template(template_id).is_some()
+        || load_bundled_template(template_id).is_some()
 }
 
 /// Validate and parse template JSON
@@ -248,5 +310,34 @@ mod tests {
     fn test_validate_invalid_json() {
         let result = validate_and_parse_template("invalid json");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_save_and_delete_template() {
+        let dir = tempfile::tempdir().unwrap();
+        let templates_dir = dir.path().join("templates");
+        let mut template = get_template("standard_meeting").unwrap();
+        template.sections[0].instruction = "Changed \"instruction\"\nwith two lines".to_string();
+
+        save_template_to(&templates_dir, "standard_meeting", &template).unwrap();
+        let path = templates_dir.join("standard_meeting.json");
+        let saved = validate_and_parse_template(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(saved.sections[0].instruction, template.sections[0].instruction);
+        assert_eq!(std::fs::read_dir(&templates_dir).unwrap().count(), 1);
+
+        delete_template_from(&templates_dir, "standard_meeting").unwrap();
+        assert!(!path.exists());
+        // Deleting again is not an error
+        delete_template_from(&templates_dir, "standard_meeting").unwrap();
+    }
+
+    #[test]
+    fn test_unsafe_template_ids_are_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let template = get_template("standard_meeting").unwrap();
+        for id in ["", "../evil", "a/b", "a.b"] {
+            assert!(save_template_to(dir.path(), id, &template).is_err());
+            assert!(delete_template_from(dir.path(), id).is_err());
+        }
     }
 }

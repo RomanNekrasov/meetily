@@ -14,10 +14,12 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Sparkles, Settings, Loader2, FileText, Check, Square } from 'lucide-react';
+import { Sparkles, Settings, Loader2, FileText, Check, Square, Pencil } from 'lucide-react';
 import Analytics from '@/lib/analytics';
+import { useRouter } from 'next/navigation';
 import { useState, useEffect, ReactNode } from 'react';
 
 interface SummaryGeneratorButtonGroupProps {
@@ -55,6 +57,7 @@ export function SummaryGeneratorButtonGroup({
   onOpenModelSettings,
   languageSlot
 }: SummaryGeneratorButtonGroupProps) {
+  const router = useRouter();
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
 
   // Expose the function to open the modal via callback registration
@@ -187,7 +190,11 @@ export function SummaryGeneratorButtonGroup({
                 )}
               </DropdownMenuItem>
             ))}
-
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => router.push('/settings?tab=prompts')}>
+              <Pencil className="h-4 w-4" />
+              Edit prompts
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       )}
