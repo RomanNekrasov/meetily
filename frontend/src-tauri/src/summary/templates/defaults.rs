@@ -9,6 +9,12 @@ pub const DAILY_STANDUP: &str = include_str!("../../../templates/daily_standup.j
 /// Standard meeting notes template
 pub const STANDARD_MEETING: &str = include_str!("../../../templates/standard_meeting.json");
 
+/// Short summary for people who only need the outcome
+pub const SHORT_SUMMARY: &str = include_str!("../../../templates/short_summary.json");
+
+/// Complete report that keeps the details of the meeting
+pub const DETAILED_REPORT: &str = include_str!("../../../templates/detailed_report.json");
+
 /// Registry of all built-in templates
 ///
 /// Maps template identifiers to their embedded JSON content
@@ -16,6 +22,8 @@ pub fn get_builtin_templates() -> Vec<(&'static str, &'static str)> {
     vec![
         ("daily_standup", DAILY_STANDUP),
         ("standard_meeting", STANDARD_MEETING),
+        ("short_summary", SHORT_SUMMARY),
+        ("detailed_report", DETAILED_REPORT),
     ]
 }
 
@@ -30,13 +38,15 @@ pub fn get_builtin_template(id: &str) -> Option<&'static str> {
     match id {
         "daily_standup" => Some(DAILY_STANDUP),
         "standard_meeting" => Some(STANDARD_MEETING),
+        "short_summary" => Some(SHORT_SUMMARY),
+        "detailed_report" => Some(DETAILED_REPORT),
         _ => None,
     }
 }
 
 /// List all built-in template identifiers
 pub fn list_builtin_template_ids() -> Vec<&'static str> {
-    vec!["daily_standup", "standard_meeting"]
+    vec!["daily_standup", "standard_meeting", "short_summary", "detailed_report"]
 }
 
 #[cfg(test)]

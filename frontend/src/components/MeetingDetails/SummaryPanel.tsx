@@ -6,6 +6,11 @@ import { EmptyStateSummary } from '@/components/EmptyStateSummary';
 import { ModelConfig } from '@/components/ModelSettingsModal';
 import { SummaryGeneratorButtonGroup } from './SummaryGeneratorButtonGroup';
 import { SummaryUpdaterButtonGroup } from './SummaryUpdaterButtonGroup';
+import { ActionItems } from './ActionItems';
+import { ConfirmationModal } from '@/components/ConfirmationModel/confirmation-modal';
+import type { useActionItems } from '@/hooks/meeting-details/useActionItems';
+import type { useAffineExport } from '@/hooks/meeting-details/useAffineExport';
+import type { SummaryVersion } from '@/hooks/meeting-details/useSummaryVersions';
 import Analytics from '@/lib/analytics';
 import { useEffect, useRef, useState, RefObject } from 'react';
 import { toast } from 'sonner';
@@ -55,6 +60,10 @@ interface SummaryPanelProps {
   onTemplateSelect: (templateId: string, templateName: string) => void;
   isModelConfigLoading?: boolean;
   onOpenModelSettings?: (openFn: () => void) => void;
+  summaryVersions: SummaryVersion[];
+  onSelectSummaryVersion: (templateId: string) => Promise<void>;
+  actionItems: ReturnType<typeof useActionItems>;
+  affineExport: ReturnType<typeof useAffineExport>;
 }
 
 export function SummaryPanel({
@@ -85,6 +94,10 @@ export function SummaryPanel({
   onTemplateSelect,
   isModelConfigLoading = false,
   onOpenModelSettings,
+  summaryVersions,
+  onSelectSummaryVersion,
+  actionItems,
+  affineExport,
 }: SummaryPanelProps) {
   const [summaryLang, setSummaryLang] = useState<string | null>(null);
   const [summaryLangStorage, setSummaryLangStorage] = useState<SummaryLanguageStorage>('metadata');
@@ -214,6 +227,11 @@ export function SummaryPanel({
   const isSummaryLoading = summaryStatus === 'processing' || summaryStatus === 'summarizing' || summaryStatus === 'regenerating';
   const hasSummary = hasVisibleSummaryContent(aiSummary);
 
+  const activeVersionId = summaryVersions.find(version => version.isActive)?.templateId;
+  const versionName = (templateId: string) =>
+    availableTemplates.find(template => template.id === templateId)?.name
+    ?? (templateId === 'previous' ? 'Previous summary' : templateId);
+
   const handleExport = async () => {
     try {
       let markdown = await summaryRef.current?.getMarkdown() || '';
@@ -310,11 +328,40 @@ export function SummaryPanel({
                 onSave={onSaveAll}
                 onCopy={onCopySummary}
                 onExport={handleExport}
+                onSendToAffine={affineExport.isConfigured ? affineExport.requestSend : undefined}
+                isSendingToAffine={affineExport.isSending}
               />
             </div>
           )}
         </div>
       </div>
+
+      <ConfirmationModal
+        isOpen={affineExport.needsConfirmation}
+        title="Send again?"
+        text="This meeting was already sent to AFFiNE. Sending it again adds a second page and row."
+        confirmLabel="Send again"
+        onConfirm={() => { void affineExport.confirmSend(); }}
+        onCancel={affineExport.cancelSend}
+      />
+
+      {summaryVersions.length > 1 && !isSummaryLoading && (
+        <div role="group" aria-label="Summaries of this meeting" className="flex flex-wrap gap-2 border-b border-gray-200 px-6 py-2">
+          {summaryVersions.map(({ templateId, isActive }) => (
+            <button
+              key={templateId}
+              type="button"
+              aria-pressed={isActive}
+              onClick={() => { if (!isActive) void onSelectSummaryVersion(templateId); }}
+              className={`rounded-full px-3 py-1 text-sm ${isActive
+                ? 'bg-blue-50 font-medium text-blue-700'
+                : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'}`}
+            >
+              {versionName(templateId)}
+            </button>
+          ))}
+        </div>
+      )}
 
       {isSummaryLoading ? (
         <div className="flex items-center justify-center flex-1">
@@ -332,8 +379,18 @@ export function SummaryPanel({
         />
       ) : (
         <div className="flex-1 overflow-y-auto overflow-x-auto min-h-0">
+          {(transcripts.length > 0 || actionItems.actionItems) && (
+            <ActionItems
+              items={actionItems.actionItems}
+              isExtracting={actionItems.isExtracting}
+              onExtract={() => { void actionItems.extractActionItems(); }}
+              include={actionItems.includeActionItems}
+              onIncludeChange={actionItems.setIncludeActionItems}
+            />
+          )}
           <div className="p-6 w-full">
             <BlockNoteSummaryView
+              key={activeVersionId}
               ref={summaryRef}
               summaryData={aiSummary}
               onSave={onSaveSummary}

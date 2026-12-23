@@ -1,0 +1,36 @@
+{
+  "name": "Uitgebreid verslag",
+  "description": "A complete report of the meeting that keeps every detail, for people who need to look things up later.",
+  "sections": [
+    {
+      "title": "Context",
+      "instruction": "Describe the occasion and the goal of the meeting, and who took part as far as the transcript shows",
+      "format": "paragraph"
+    },
+    {
+      "title": "Detailed Report",
+      "instruction": "Write a complete report of everything of substance that was discussed. This is NOT a summary: length is not a concern, losing information is. Go through the transcript from beginning to end and do not skip or thin out the later parts. Start a `### ` subheading with a descriptive name for every topic, followed by the start time from the transcript in brackets, such as `### Topic name [12:30]`. Under each topic, record in full sentences and nested bullets: the explanation that was given, the arguments for and against, the alternatives that were considered and why they were dropped, examples and comparisons, concerns and risks, disagreements, conditions and exceptions, and what the topic led to. Keep every number, amount, date, name, product, system, abbreviation, technical term and reference exactly as mentioned. When a topic comes back later, describe what was added there as well. Leave out only small talk, filler words and literal repetition. When the transcript is unclear or a word seems misrecognized, write down what was said and mark it with `(unclear)` instead of leaving it out",
+      "format": "paragraph"
+    },
+    {
+      "title": "Decisions",
+      "instruction": "List every decision, including small and provisional ones, each with its reasoning and conditions",
+      "format": "list"
+    },
+    {
+      "title": "Agreements and Follow-up",
+      "instruction": "List everything that someone said they would do, look into or arrange, with who and when if mentioned",
+      "format": "list"
+    },
+    {
+      "title": "Open Questions and Uncertainties",
+      "instruction": "List every question that was left unanswered and every point on which people were unsure, with the context needed to understand it",
+      "format": "list"
+    },
+    {
+      "title": "Names, Systems and Figures",
+      "instruction": "List all people, organizations, systems, tools, documents and figures that were mentioned, each with one line on what was said about it",
+      "format": "list"
+    }
+  ]
+}

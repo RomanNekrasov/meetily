@@ -2,7 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
-import { Copy, Save, Loader2, Download } from 'lucide-react';
+import { Copy, Save, Loader2, Download, Send } from 'lucide-react';
 import Analytics from '@/lib/analytics';
 
 interface SummaryUpdaterButtonGroupProps {
@@ -11,6 +11,9 @@ interface SummaryUpdaterButtonGroupProps {
   onSave: () => Promise<void>;
   onCopy: () => Promise<void>;
   onExport: () => Promise<void>;
+  /** Only set when AFFiNE is configured */
+  onSendToAffine?: () => Promise<void>;
+  isSendingToAffine: boolean;
 }
 
 export function SummaryUpdaterButtonGroup({
@@ -19,6 +22,8 @@ export function SummaryUpdaterButtonGroup({
   onSave,
   onCopy,
   onExport,
+  onSendToAffine,
+  isSendingToAffine,
 }: SummaryUpdaterButtonGroupProps) {
   return (
     <ButtonGroup>
@@ -62,7 +67,7 @@ export function SummaryUpdaterButtonGroup({
       <Button
         variant="outline"
         size="sm"
-        title="Copy Summary"
+        title="Copy summary as Markdown"
         onClick={() => {
           Analytics.trackButtonClick('copy_summary', 'meeting_details');
           onCopy();
@@ -73,6 +78,18 @@ export function SummaryUpdaterButtonGroup({
         <span className="hidden @[40rem]:inline">Copy</span>
       </Button>
 
+      {onSendToAffine && (
+        <Button
+          variant="outline"
+          size="sm"
+          title="Add this meeting to the AFFiNE table"
+          onClick={() => { void onSendToAffine(); }}
+          disabled={isSendingToAffine}
+        >
+          {isSendingToAffine ? <Loader2 className="animate-spin" /> : <Send />}
+          <span className="hidden @[40rem]:inline">{isSendingToAffine ? 'Sending...' : 'AFFiNE'}</span>
+        </Button>
+      )}
     </ButtonGroup>
   );
 }

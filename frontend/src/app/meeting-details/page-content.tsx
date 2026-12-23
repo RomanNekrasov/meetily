@@ -18,6 +18,9 @@ import { useSummaryGeneration } from '@/hooks/meeting-details/useSummaryGenerati
 import { useTemplates } from '@/hooks/meeting-details/useTemplates';
 import { useCopyOperations } from '@/hooks/meeting-details/useCopyOperations';
 import { useMeetingOperations } from '@/hooks/meeting-details/useMeetingOperations';
+import { useActionItems } from '@/hooks/meeting-details/useActionItems';
+import { useAffineExport } from '@/hooks/meeting-details/useAffineExport';
+import { useSummaryVersions } from '@/hooks/meeting-details/useSummaryVersions';
 import { useConfig } from '@/contexts/ConfigContext';
 
 export default function PageContent({
@@ -130,12 +133,29 @@ export default function PageContent({
     onOpenModelSettings: handleOpenModelSettings,
   });
 
+  const summaryVersions = useSummaryVersions({
+    meetingId: meeting.id,
+    summaryStatus: summaryGeneration.summaryStatus,
+    isSummaryDirty: meetingData.isSummaryDirty,
+    setAiSummary: meetingData.setAiSummary,
+    onActiveTemplate: templates.setSelectedTemplate,
+  });
+
+  const actionItems = useActionItems(meeting.id, modelConfig);
+
   const copyOperations = useCopyOperations({
     meeting,
     transcripts: meetingData.transcripts,
     meetingTitle: meetingData.meetingTitle,
     aiSummary: meetingData.aiSummary,
     blockNoteSummaryRef: meetingData.blockNoteSummaryRef,
+    actionItems: actionItems.includeActionItems ? actionItems.actionItems ?? [] : [],
+  });
+
+  const affineExport = useAffineExport({
+    meetingId: meeting.id,
+    title: meetingData.meetingTitle,
+    getMarkdown: copyOperations.getSummaryMarkdown,
   });
 
   const meetingOperations = useMeetingOperations({
@@ -251,6 +271,10 @@ export default function PageContent({
               onTemplateSelect={templates.handleTemplateSelection}
               isModelConfigLoading={isModelConfigLoading}
               onOpenModelSettings={handleRegisterModalOpen}
+              summaryVersions={summaryVersions.versions}
+              onSelectSummaryVersion={summaryVersions.selectVersion}
+              actionItems={actionItems}
+              affineExport={affineExport}
             />
           }
         />

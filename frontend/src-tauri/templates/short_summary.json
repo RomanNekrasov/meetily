@@ -1,0 +1,26 @@
+{
+  "name": "Korte samenvatting",
+  "description": "A brief overview: what it was about, what was decided and what is still open.",
+  "sections": [
+    {
+      "title": "Summary",
+      "instruction": "Summarize the entire meeting in at most five sentences: why it took place, what it was about and what came out of it",
+      "format": "paragraph"
+    },
+    {
+      "title": "Key Points",
+      "instruction": "List the three to eight points that someone who was not there must know, one sentence each",
+      "format": "list"
+    },
+    {
+      "title": "Decisions",
+      "instruction": "List the decisions that were made, one sentence each",
+      "format": "list"
+    },
+    {
+      "title": "Open Questions",
+      "instruction": "List the questions that were left unanswered, one sentence each",
+      "format": "list"
+    }
+  ]
+}

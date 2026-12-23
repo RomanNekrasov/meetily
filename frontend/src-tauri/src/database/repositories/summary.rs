@@ -18,6 +18,7 @@ impl SummaryProcessesRepository {
             .await
     }
 
+    /// Saves an edited summary, both as the shown summary and as its stored version.
     pub async fn update_meeting_summary(
         pool: &SqlitePool,
         meeting_id: &str,
@@ -40,15 +41,14 @@ impl SummaryProcessesRepository {
             return Ok(false);
         }
 
-        let result_json = serde_json::to_string(summary);
-        if result_json.is_err() {
+        let Ok(result_json) = serde_json::to_string(summary) else {
             error!("Can't convert the json to string for saving to Database");
             transaction.rollback().await?;
             return Ok(false);
-        }
+        };
         let now = Utc::now();
         let update = sqlx::query("UPDATE summary_processes SET result = ?, updated_at = ? WHERE meeting_id = ?")
-            .bind(&result_json.unwrap())
+            .bind(&result_json)
             .bind(now)
             .bind(meeting_id)
             .execute(&mut *transaction)
@@ -57,6 +57,12 @@ impl SummaryProcessesRepository {
             transaction.rollback().await?;
             return Ok(false);
         }
+
+        sqlx::query("UPDATE summary_versions SET result = ? WHERE meeting_id = ? AND is_active = 1")
+            .bind(&result_json)
+            .bind(meeting_id)
+            .execute(&mut *transaction)
+            .await?;
 
         sqlx::query("UPDATE meetings SET updated_at = ? WHERE id = ?")
             .bind(now)

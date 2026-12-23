@@ -41,6 +41,7 @@ export function useTemplates() {
   return {
     availableTemplates,
     selectedTemplate,
+    setSelectedTemplate,
     handleTemplateSelection,
   };
 }

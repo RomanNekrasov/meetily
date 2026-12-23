@@ -36,6 +36,7 @@ pub(crate) use perf_trace;
 // Re-export async logging macros for external use (removed due to macro conflicts)
 
 // Declare audio module
+pub mod affine;
 pub mod analytics;
 pub mod api;
 pub mod audio;
@@ -875,6 +876,16 @@ pub fn run() {
             summary::commands::api_save_meeting_detected_summary_language,
             summary::commands::api_detect_transcript_summary_language,
             summary::commands::api_cancel_summary,
+            summary::commands::api_list_summary_versions,
+            summary::commands::api_select_summary_version,
+            summary::action_items::api_get_action_items,
+            summary::action_items::api_extract_action_items,
+            // AFFiNE export
+            affine::api_get_affine_config,
+            affine::api_save_affine_config,
+            affine::api_test_affine_config,
+            affine::api_count_affine_exports,
+            affine::api_send_meeting_to_affine,
             // Template commands
             summary::template_commands::api_list_templates,
             summary::template_commands::api_get_template_details,

@@ -1,6 +1,8 @@
 use crate::database::repositories::{
     meeting::MeetingsRepository,
-    summary::SummaryProcessesRepository, transcript_chunk::TranscriptChunksRepository,
+    summary::SummaryProcessesRepository,
+    summary_version::{SummaryVersion, SummaryVersionsRepository},
+    transcript_chunk::TranscriptChunksRepository,
 };
 use crate::state::AppState;
 use crate::summary::metadata::{
@@ -127,6 +129,31 @@ pub async fn api_save_meeting_summary<R: Runtime>(
             log_error!("Failed to save meeting summary for {}: {}", meeting_id, e);
             Err(e.to_string())
         }
+    }
+}
+
+/// The stored summaries of a meeting, one per template
+#[tauri::command]
+pub async fn api_list_summary_versions(
+    state: tauri::State<'_, AppState>,
+    meeting_id: String,
+) -> Result<Vec<SummaryVersion>, String> {
+    SummaryVersionsRepository::list(state.db_manager.pool(), &meeting_id)
+        .await
+        .map_err(|e| format!("Failed to load summary versions: {}", e))
+}
+
+/// Makes a stored summary the one that is shown; read it with `api_get_summary`
+#[tauri::command]
+pub async fn api_select_summary_version(
+    state: tauri::State<'_, AppState>,
+    meeting_id: String,
+    template_id: String,
+) -> Result<(), String> {
+    match SummaryVersionsRepository::select(state.db_manager.pool(), &meeting_id, &template_id).await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("This summary is not available right now.".to_string()),
+        Err(e) => Err(format!("Failed to switch summary: {}", e)),
     }
 }
 

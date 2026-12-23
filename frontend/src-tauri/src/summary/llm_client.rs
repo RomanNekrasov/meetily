@@ -6,7 +6,8 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 use log::{info, warn};
 
-const REQUEST_TIMEOUT_DURATION: Duration = Duration::from_secs(300);
+// A detailed report of a meeting of several hours can take a model many minutes to write.
+const REQUEST_TIMEOUT_DURATION: Duration = Duration::from_secs(900);
 
 async fn await_or_cancel<T>(
     operation: impl Future<Output = T>,
@@ -256,6 +257,7 @@ impl LLMProvider {
 /// * `cancellation_token` - Optional token to cancel the request
 ///
 /// The generated visible content and whether private reasoning was removed.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn generate_summary(
     client: &Client,
     provider: &LLMProvider,
@@ -270,6 +272,46 @@ pub(crate) async fn generate_summary(
     top_p: Option<f32>,
     app_data_dir: Option<&PathBuf>,
     cancellation_token: Option<&CancellationToken>,
+) -> Result<LlmCompletion, String> {
+    generate_completion(
+        client,
+        provider,
+        model_name,
+        api_key,
+        system_prompt,
+        user_prompt,
+        ollama_endpoint,
+        custom_openai_endpoint,
+        max_tokens,
+        temperature,
+        top_p,
+        app_data_dir,
+        cancellation_token,
+        None,
+    )
+    .await
+}
+
+/// Same as [`generate_summary`], with an optional JSON schema that the answer has to follow.
+///
+/// OpenAI-compatible providers get the schema as `response_format`. Claude and the built-in
+/// model do not support that here, so the prompt has to describe the format as well.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn generate_completion(
+    client: &Client,
+    provider: &LLMProvider,
+    model_name: &str,
+    api_key: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    ollama_endpoint: Option<&str>,
+    custom_openai_endpoint: Option<&str>,
+    max_tokens: Option<u32>,
+    temperature: Option<f32>,
+    top_p: Option<f32>,
+    app_data_dir: Option<&PathBuf>,
+    cancellation_token: Option<&CancellationToken>,
+    json_schema: Option<(&str, &serde_json::Value)>,
 ) -> Result<LlmCompletion, String> {
     // Check if cancelled before starting
     if let Some(token) = cancellation_token {
@@ -367,7 +409,7 @@ pub(crate) async fn generate_summary(
     );
 
     // Build request body based on provider
-    let request_body = if provider != &LLMProvider::Claude {
+    let mut request_body = if provider != &LLMProvider::Claude {
         build_openai_compat_chat_body(
             provider,
             model_name,
@@ -390,6 +432,13 @@ pub(crate) async fn generate_summary(
             }]
         })
     };
+
+    if let Some((name, schema)) = json_schema.filter(|_| provider != &LLMProvider::Claude) {
+        request_body["response_format"] = serde_json::json!({
+            "type": "json_schema",
+            "json_schema": { "name": name, "strict": true, "schema": schema },
+        });
+    }
 
     info!("🐞 LLM Request to {}: model={}", provider_name(provider), model_name);
 
