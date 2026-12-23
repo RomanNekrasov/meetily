@@ -1,0 +1,30 @@
+{
+    "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+    "productName": "Meetily Roman",
+    "identifier": "local.meetily.roman",
+    "app": {
+        "windows": [
+            {
+                "title": "Meetily Roman",
+                "width": 1100,
+                "height": 700,
+                "preventOverflow": true,
+                "resizable": true,
+                "fullscreen": false,
+                "theme": "Light",
+                "decorations": true
+            }
+        ]
+    },
+    "build": {
+        "beforeBuildCommand": ""
+    },
+    "bundle": {
+        "createUpdaterArtifacts": false
+    },
+    "plugins": {
+        "updater": {
+            "endpoints": []
+        }
+    }
+}
