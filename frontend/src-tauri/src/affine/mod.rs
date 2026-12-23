@@ -213,6 +213,50 @@ where
     format!("{note}\n\n{markdown}")
 }
 
+/// AFFiNE draws unstyled flowcharts as black boxes that are unreadable in the light theme. Outlines
+/// without a fill let the labels follow the theme. Text on the arrows would keep a black background.
+const DIAGRAM_STYLE: &str = "    classDef default fill:transparent,stroke:#3b82f6,stroke-width:2px\n    linkStyle default fill:none,stroke:#3b82f6,stroke-width:2px\n";
+
+fn style_diagrams(markdown: &str) -> String {
+    let mut styled = String::with_capacity(markdown.len());
+    let mut in_diagram = false;
+    let mut is_flowchart = false;
+    for line in markdown.split_inclusive('\n') {
+        let text = line.trim();
+        if in_diagram {
+            if text.starts_with("```") {
+                if is_flowchart {
+                    styled.push_str(DIAGRAM_STYLE);
+                }
+                in_diagram = false;
+            } else if text.starts_with("flowchart") || text.starts_with("graph") {
+                is_flowchart = true;
+            }
+        } else if text == "```mermaid" {
+            in_diagram = true;
+            is_flowchart = false;
+        }
+        styled.push_str(line);
+    }
+    styled
+}
+
+/// AFFiNE shows the source of a diagram until its preview is turned on
+async fn show_diagrams(client: &mut McpClient, doc_id: &str) -> Result<(), String> {
+    let page = client.call_tool("read_doc", json!({ "docId": doc_id })).await?;
+    for block in page["blocks"].as_array().into_iter().flatten() {
+        if block["flavour"] == "affine:code" && block["language"] == "mermaid" {
+            client
+                .call_tool(
+                    "update_block",
+                    json!({ "docId": doc_id, "blockId": block["id"], "type": "code", "preview": true }),
+                )
+                .await?;
+        }
+    }
+    Ok(())
+}
+
 async fn move_row_to_top(client: &mut McpClient, config: &AffineConfig, row: &Value) -> Result<(), String> {
     let row_id = row["rowBlockId"].as_str().ok_or("AFFiNE did not return the new row.")?;
     client
@@ -241,8 +285,9 @@ async fn send(
     let columns = read_columns(client, config).await?;
     let cells = build_cells(config, &columns, title, date_ms, Utc::now().timestamp_millis(), tags, new_tags)?;
 
+    let markdown = style_diagrams(&with_shared_note(&config.shared_note, markdown, Local::now()));
     let page = client
-        .call_tool("create_doc_from_markdown", json!({ "title": title, "markdown": with_shared_note(&config.shared_note, markdown, Local::now()) }))
+        .call_tool("create_doc_from_markdown", json!({ "title": title, "markdown": markdown }))
         .await?;
     let doc_id = page["docId"]
         .as_str()
@@ -261,6 +306,11 @@ async fn send(
         .await
         .map_err(|e| format!("The page \"{title}\" was created in AFFiNE, but adding it to the table failed: {e}"))?;
 
+    if markdown.contains("```mermaid") {
+        if let Err(error) = show_diagrams(client, &doc_id).await {
+            log::warn!("The meeting was sent to AFFiNE, but its diagrams still show their source: {error}");
+        }
+    }
     // New rows are added at the bottom. The meeting is in the table either way, so a failure here
     // must not look like a failed send, which would invite sending it again.
     if let Err(error) = move_row_to_top(client, config, &row).await {
@@ -478,6 +528,16 @@ mod tests {
         let sent = DateTime::parse_from_rfc3339("2026-12-23T19:00:00+01:00").unwrap();
         assert_eq!(with_shared_note("Door Roman op {date}", "Tekst", sent), "Door Roman op 23-12-2026\n\nTekst");
         assert_eq!(with_shared_note("", "Tekst", sent), "Tekst");
+    }
+
+    #[test]
+    fn only_flowcharts_get_a_style() {
+        let chart = "Text\n\n```mermaid\nflowchart TD\n    A --> B\n```\n\nMore";
+        let expected = format!("Text\n\n```mermaid\nflowchart TD\n    A --> B\n{DIAGRAM_STYLE}```\n\nMore");
+        assert_eq!(style_diagrams(chart), expected);
+        for other in ["```mermaid\nsequenceDiagram\n```", "```\nflowchart TD\n```", "flowchart TD"] {
+            assert_eq!(style_diagrams(other), other);
+        }
     }
 
     #[test]

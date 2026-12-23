@@ -1,0 +1,41 @@
+{
+  "name": "Inhoudelijk rapport",
+  "description": "Everything that was explained and worked out in the meeting, arranged by topic like a reference document. Not an account of who said what.",
+  "sections": [
+    {
+      "title": "In Brief",
+      "instruction": "Explain in at most eight sentences what this report covers and what the most important content is: how the subject works, what was settled and what has to be produced. Write about the subject, not about the meeting",
+      "format": "paragraph"
+    },
+    {
+      "title": "Content",
+      "instruction": "Write a reference document about the subject matter, for a reader who was not there and has to work with it. This is NOT an account of the conversation and NOT a summary. Arrange everything by subject instead of by time: bring together what was said about the same subject at different moments, and order the subjects so that each one builds on the previous one, from the overall structure to the details. Start every subject with a `### ` subheading that names the subject. State the content directly as facts, rules, steps and definitions. Never write that someone said, asked, explained, proposed or showed something, and do not describe how the discussion went. Name a person only when the content depends on it, such as an owner, a contact or a member of a body. For every subject, work out in full what the transcript gives: what it is and what it is for, how it works, what it consists of, how it relates to the other subjects, which rules, conditions and exceptions apply, the reasons behind it, alternatives that were dropped and why, risks, and every example that was used to explain it. When a document, model, template or example was walked through, record how it is built up: every chapter, part, level and field that was named, in order, with what belongs in it, so that the reader can make one the same way. Also record which level of detail was advised, where to stop for now, how long things take and why a way of working was chosen. Length is not a concern, losing information is: keep every number, amount, date, product, system, document, standard, abbreviation and technical term. Go through the transcript to the end and check that nothing of substance is missing. Use full sentences and nested bullets for explanations, and a Markdown table when several things are compared on the same points, such as documents with their purpose, contents and level of detail. When the transcript describes a structure or a process of three or more connected parts, add a diagram right after the text that explains it: a ```mermaid code block that starts with `flowchart TD`, with at most ten nodes, short labels in double quotes such as `A[\"Label\"]`, plain `-->` arrows without text and no styling. Only draw connections that the transcript gives, keep the explanation in the text complete without the diagram, and leave diagrams out when nothing calls for one. When an opinion, estimate or idea was not confirmed, say that it is provisional. When the transcript is unclear or a word seems misrecognized, use the correct term only if the rest of the transcript makes it certain; otherwise write what was said, also for names of people that sound alike, and mark it with the word for \"unclear\" in brackets, in the language of the report",
+      "format": "paragraph"
+    },
+    {
+      "title": "What Has to Be Delivered",
+      "instruction": "List every document, product or other result that has to be made or completed. Describe for each one what it has to contain, what it is based on, how far it has to be worked out for now and what comes later, and its current status, as far as the transcript gives it",
+      "format": "list"
+    },
+    {
+      "title": "Decisions and Principles",
+      "instruction": "List every choice that was made and every principle or guideline that applies from now on, each with its reason and conditions. Mark the provisional ones",
+      "format": "list"
+    },
+    {
+      "title": "Follow-up",
+      "instruction": "List every concrete action that was agreed or offered, with the owner and the date when they were mentioned",
+      "format": "list"
+    },
+    {
+      "title": "Open Questions",
+      "instruction": "List every question of substance that is still open and every point that is still uncertain, with the context that is needed to answer it",
+      "format": "list"
+    },
+    {
+      "title": "Terms and References",
+      "instruction": "List the terms, abbreviations, documents, frameworks, systems and organizations that a reader needs to look up, each with what it means or is used for according to the transcript. Do not list people and do not explain a term with knowledge from outside the transcript",
+      "format": "list"
+    }
+  ]
+}
