@@ -126,8 +126,24 @@ fn start_of_day_ms<Tz: TimeZone>(moment: DateTime<Tz>) -> i64 {
         .timestamp_millis()
 }
 
-/// Cells for the new row. Tags are only used when the table already has an option with that name,
-/// because AFFiNE would otherwise add a new option to the table for everyone.
+/// "ai-platform" and "AI platform" are the same tag to a reader, so compare them that way.
+fn tag_key(tag: &str) -> String {
+    tag.chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '-' | '_'))
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Tags that the table has no option for
+fn unknown_tags(column: &Column, tags: &[String]) -> Vec<String> {
+    tags.iter()
+        .filter(|tag| !column.options.iter().any(|option| tag_key(&option.value) == tag_key(tag)))
+        .cloned()
+        .collect()
+}
+
+/// Cells for the new row. AFFiNE adds an option to the table for everyone when it does not know a
+/// value, so a tag without an option is only used when the user approved it in `new_tags`.
 fn build_cells(
     config: &AffineConfig,
     columns: &[Column],
@@ -135,6 +151,7 @@ fn build_cells(
     date_ms: i64,
     now_ms: i64,
     tags: &[String],
+    new_tags: &[String],
 ) -> Result<Map<String, Value>, String> {
     let title_column = columns
         .iter()
@@ -158,14 +175,15 @@ fn build_cells(
     }
     if !config.tags_column.is_empty() {
         let column = find_column(columns, &config.tags_column)?;
-        let known: Vec<&str> = column
+        let mut values: Vec<String> = column
             .options
             .iter()
-            .map(|option| option.value.as_str())
-            .filter(|option| tags.iter().any(|tag| tag.to_lowercase() == option.to_lowercase()))
+            .map(|option| option.value.clone())
+            .filter(|option| tags.iter().any(|tag| tag_key(tag) == tag_key(option)))
             .collect();
-        if !known.is_empty() {
-            cells.insert(column.name.clone(), json!(known));
+        values.extend(unknown_tags(column, tags).into_iter().filter(|tag| new_tags.contains(tag)));
+        if !values.is_empty() {
+            cells.insert(column.name.clone(), json!(values));
         }
     }
     Ok(cells)
@@ -217,10 +235,11 @@ async fn send(
     markdown: &str,
     date_ms: i64,
     tags: &[String],
+    new_tags: &[String],
 ) -> Result<NewPage, String> {
     // Checks the table first, so a wrong setting does not leave a loose page behind.
     let columns = read_columns(client, config).await?;
-    let cells = build_cells(config, &columns, title, date_ms, Utc::now().timestamp_millis(), tags)?;
+    let cells = build_cells(config, &columns, title, date_ms, Utc::now().timestamp_millis(), tags, new_tags)?;
 
     let page = client
         .call_tool("create_doc_from_markdown", json!({ "title": title, "markdown": with_shared_note(&config.shared_note, markdown, Local::now()) }))
@@ -335,13 +354,35 @@ pub async fn api_list_affine_exports(
         .map_err(|e| format!("Failed to load AFFiNE exports: {e}"))
 }
 
-/// Creates a page with the given Markdown and adds it to the configured table
+/// Tags of this meeting that would be new to the AFFiNE table. Changes nothing in AFFiNE.
+#[tauri::command]
+pub async fn api_list_unknown_affine_tags(
+    state: tauri::State<'_, AppState>,
+    meeting_id: String,
+) -> Result<Vec<String>, String> {
+    let pool = state.db_manager.pool();
+    let config = load_config(pool).await?;
+    let tags = TagsRepository::get_for_meeting(pool, &meeting_id)
+        .await
+        .map_err(|e| format!("Failed to load tags: {e}"))?;
+    if config.tags_column.is_empty() || tags.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut client = McpClient::start(&config.command, &config.args).await?;
+    let columns = read_columns(&mut client, &config).await;
+    client.close().await;
+    Ok(unknown_tags(find_column(&columns?, &config.tags_column)?, &tags))
+}
+
+/// Creates a page with the given Markdown and adds it to the configured table.
+/// `new_tags` are the unknown tags that the user wants to add to the table.
 #[tauri::command]
 pub async fn api_send_meeting_to_affine(
     state: tauri::State<'_, AppState>,
     meeting_id: String,
     title: String,
     markdown: String,
+    new_tags: Vec<String>,
 ) -> Result<AffineExport, String> {
     let pool = state.db_manager.pool();
     let config = load_config(pool).await?;
@@ -364,6 +405,7 @@ pub async fn api_send_meeting_to_affine(
         &markdown,
         start_of_day_ms(meeting.created_at.0.with_timezone(&Local)),
         &tags,
+        &new_tags,
     )
     .await;
     client.close().await;
@@ -404,20 +446,30 @@ mod tests {
 
     #[test]
     fn fills_configured_columns_and_only_known_tags() {
-        let tags = ["ai platform".to_string(), "unknown".to_string()];
-        let cells = build_cells(&config(), &columns(), "Overleg", 5, 9, &tags).unwrap();
+        let tags = ["ai-Platform".to_string(), "unknown".to_string(), "other".to_string()];
+        let cells = build_cells(&config(), &columns(), "Overleg", 5, 9, &tags, &[]).unwrap();
         assert_eq!(
             Value::Object(cells),
             json!({ "Name": "Overleg", "Type": ["Meeting"], "Date": 5, "Created": 9, "Project": ["AI platform"] })
         );
-        let cells = build_cells(&AffineConfig::default(), &columns(), "Overleg", 5, 9, &tags).unwrap();
+        let cells = build_cells(&AffineConfig::default(), &columns(), "Overleg", 5, 9, &tags, &tags).unwrap();
         assert_eq!(Value::Object(cells), json!({ "Name": "Overleg" }));
+    }
+
+    #[test]
+    fn adds_only_the_new_tags_that_were_approved() {
+        let tags = ["AI_platform".to_string(), "unknown".to_string(), "other".to_string()];
+        let columns = columns();
+        assert_eq!(unknown_tags(&columns[1], &tags), ["unknown", "other"]);
+        let approved = ["unknown".to_string()];
+        let cells = build_cells(&config(), &columns, "Overleg", 5, 9, &tags, &approved).unwrap();
+        assert_eq!(cells["Project"], json!(["AI platform", "unknown"]));
     }
 
     #[test]
     fn names_a_configured_column_that_does_not_exist() {
         let config = AffineConfig { date_column: "Datum".into(), ..config() };
-        let error = build_cells(&config, &columns(), "Overleg", 5, 9, &[]).unwrap_err();
+        let error = build_cells(&config, &columns(), "Overleg", 5, 9, &[], &[]).unwrap_err();
         assert!(error.contains("\"Datum\""));
     }
 

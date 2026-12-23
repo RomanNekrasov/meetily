@@ -17,6 +17,7 @@ import { toast } from 'sonner';
 import { invoke } from '@tauri-apps/api/core';
 import { Check, Languages, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { LanguagePickerPopover } from '@/components/LanguagePickerPopover';
 import { useRecentLanguages } from '@/hooks/useRecentLanguages';
@@ -344,6 +345,23 @@ export function SummaryPanel({
         onConfirm={() => { void affineExport.confirmSend(); }}
         onCancel={affineExport.cancelSend}
       />
+
+      <Dialog open={affineExport.unknownTags.length > 0} onOpenChange={open => { if (!open) affineExport.cancelNewTags(); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add to AFFiNE?</DialogTitle>
+            <DialogDescription>
+              The AFFiNE table does not have {affineExport.unknownTags.map(tag => `"${tag}"`).join(', ')} yet.
+              If you add it, everyone who uses the table can see it.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={affineExport.cancelNewTags}>Cancel</Button>
+            <Button variant="outline" onClick={() => { void affineExport.sendWithoutNewTags(); }}>Send without</Button>
+            <Button onClick={() => { void affineExport.sendWithNewTags(); }}>Add and send</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {affineExport.lastExport && (
         <p className="flex flex-wrap items-center gap-x-2 border-b border-gray-200 px-6 py-2 text-sm text-gray-600">

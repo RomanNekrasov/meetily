@@ -885,6 +885,7 @@ pub fn run() {
             affine::api_save_affine_config,
             affine::api_test_affine_config,
             affine::api_list_affine_exports,
+            affine::api_list_unknown_affine_tags,
             affine::api_send_meeting_to_affine,
             // Template commands
             summary::template_commands::api_list_templates,

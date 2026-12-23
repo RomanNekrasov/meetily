@@ -20,7 +20,7 @@ const FIELDS: { key: TextField; label: string; hint: string }[] = [
   { key: 'dateColumn', label: 'Date column (optional)', hint: 'Gets the date of the meeting.' },
   { key: 'createdColumn', label: 'Created column (optional)', hint: 'Gets the moment of sending.' },
   { key: 'editedColumn', label: 'Last edited column (optional)', hint: 'Also gets the moment of sending.' },
-  { key: 'tagsColumn', label: 'Tags column (optional)', hint: 'Gets the meeting tags that already exist as an option in the table.' },
+  { key: 'tagsColumn', label: 'Tags column (optional)', hint: 'Gets the meeting tags. Meetily asks before it adds a tag that the table does not have yet.' },
   { key: 'sharedNote', label: 'Shared-by line (optional)', hint: 'First line of every page, such as: Shared by Sam from Meetily on {date}' },
 ];
 
