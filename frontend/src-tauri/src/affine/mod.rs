@@ -32,6 +32,8 @@ pub struct AffineConfig {
     pub created_column: String,
     pub edited_column: String,
     pub tags_column: String,
+    /// Line at the top of every page that says where it came from; `{date}` becomes the date of sending
+    pub shared_note: String,
 }
 
 impl AffineConfig {
@@ -55,6 +57,7 @@ impl AffineConfig {
             created_column: trim(self.created_column),
             edited_column: trim(self.edited_column),
             tags_column: trim(self.tags_column),
+            shared_note: trim(self.shared_note),
         }
     }
 }
@@ -181,6 +184,32 @@ fn page_url(base_url: &str, page: &NewPage) -> Option<String> {
         .then(|| format!("{base_url}/workspace/{workspace_id}/{}", page.doc_id))
 }
 
+fn with_shared_note<Tz: TimeZone>(note: &str, markdown: &str, sent: DateTime<Tz>) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    if note.is_empty() {
+        return markdown.to_string();
+    }
+    let note = note.replace("{date}", &sent.format("%d-%m-%Y").to_string());
+    format!("{note}\n\n{markdown}")
+}
+
+async fn move_row_to_top(client: &mut McpClient, config: &AffineConfig, row: &Value) -> Result<(), String> {
+    let row_id = row["rowBlockId"].as_str().ok_or("AFFiNE did not return the new row.")?;
+    client
+        .call_tool(
+            "move_block",
+            json!({
+                "docId": config.doc_id,
+                "blockId": row_id,
+                "placement": { "parentId": config.database_block_id, "index": 0 },
+            }),
+        )
+        .await?;
+    Ok(())
+}
+
 async fn send(
     client: &mut McpClient,
     config: &AffineConfig,
@@ -194,13 +223,13 @@ async fn send(
     let cells = build_cells(config, &columns, title, date_ms, Utc::now().timestamp_millis(), tags)?;
 
     let page = client
-        .call_tool("create_doc_from_markdown", json!({ "title": title, "markdown": markdown }))
+        .call_tool("create_doc_from_markdown", json!({ "title": title, "markdown": with_shared_note(&config.shared_note, markdown, Local::now()) }))
         .await?;
     let doc_id = page["docId"]
         .as_str()
         .ok_or("AFFiNE did not return the new page.")?
         .to_string();
-    client
+    let row = client
         .call_tool(
             "add_database_row",
             json!({
@@ -212,6 +241,12 @@ async fn send(
         )
         .await
         .map_err(|e| format!("The page \"{title}\" was created in AFFiNE, but adding it to the table failed: {e}"))?;
+
+    // New rows are added at the bottom. The meeting is in the table either way, so a failure here
+    // must not look like a failed send, which would invite sending it again.
+    if let Err(error) = move_row_to_top(client, config, &row).await {
+        log::warn!("The meeting was added to the AFFiNE table, but not moved to the top: {error}");
+    }
     Ok(NewPage {
         workspace_id: page["workspaceId"].as_str().map(str::to_string),
         doc_id,
@@ -384,6 +419,13 @@ mod tests {
         let config = AffineConfig { date_column: "Datum".into(), ..config() };
         let error = build_cells(&config, &columns(), "Overleg", 5, 9, &[]).unwrap_err();
         assert!(error.contains("\"Datum\""));
+    }
+
+    #[test]
+    fn a_page_starts_with_who_shared_it() {
+        let sent = DateTime::parse_from_rfc3339("2026-12-23T19:00:00+01:00").unwrap();
+        assert_eq!(with_shared_note("Door Roman op {date}", "Tekst", sent), "Door Roman op 23-12-2026\n\nTekst");
+        assert_eq!(with_shared_note("", "Tekst", sent), "Tekst");
     }
 
     #[test]

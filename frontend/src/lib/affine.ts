@@ -10,6 +10,7 @@ export interface AffineConfig {
   createdColumn: string;
   editedColumn: string;
   tagsColumn: string;
+  sharedNote: string;
 }
 
 export interface AffineExport {
