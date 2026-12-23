@@ -45,6 +45,9 @@ interface SidebarContextType {
   toggleCollapse: () => void;
   meetings: CurrentMeeting[];
   setMeetings: (meetings: CurrentMeeting[]) => void;
+  // Tags per meeting id; meetings without tags may be absent
+  meetingTags: Record<string, string[]>;
+  setTagsForMeeting: (meetingId: string, tags: string[]) => void;
   isMeetingActive: boolean;
   setIsMeetingActive: (active: boolean) => void;
   handleRecordingToggle: () => void;
@@ -83,6 +86,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   const [doodlePath, setDoodlePath] = useState<string | null>(null);
   const [doodleDate, setDoodleDate] = useState<string | null>(null);
   const [meetings, setMeetings] = useState<CurrentMeeting[]>([]);
+  const [meetingTags, setMeetingTags] = useState<Record<string, string[]>>({});
   const [sidebarItems, setSidebarItems] = useState<SidebarItem[]>([]);
   const [isMeetingActive, setIsMeetingActive] = useState(false);
   const [searchResults, setSearchResults] = useState<any[]>([]);
@@ -108,6 +112,16 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
     sync();
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  useEffect(() => {
+    invoke<Record<string, string[]>>('api_get_meeting_tags')
+      .then(tags => setMeetingTags(tags ?? {}))
+      .catch(error => console.error('Error fetching meeting tags:', error));
+  }, []);
+
+  const setTagsForMeeting = React.useCallback((meetingId: string, tags: string[]) => {
+    setMeetingTags(current => ({ ...current, [meetingId]: tags }));
   }, []);
 
   // Extract fetchMeetings as a reusable function
@@ -322,6 +336,8 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
       toggleCollapse,
       meetings,
       setMeetings,
+      meetingTags,
+      setTagsForMeeting,
       isMeetingActive,
       setIsMeetingActive,
       handleRecordingToggle,

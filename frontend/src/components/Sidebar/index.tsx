@@ -4,6 +4,8 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { ChevronDown, ChevronRight, File, Settings, ChevronLeftCircle, ChevronRightCircle, Calendar, StickyNote, Home, Trash2, Mic, Square, Plus, Search, Pencil, NotebookPen, SearchIcon, X, Upload } from 'lucide-react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useSidebar } from './SidebarProvider';
+import { TagFilter } from './TagFilter';
+import { listTags, matchesTags } from '@/lib/meeting-tags';
 import type { CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
 import { ConfirmationModal } from '../ConfirmationModel/confirmation-modal';
 import { ModelConfig } from '@/components/ModelSettingsModal';
@@ -56,6 +58,7 @@ const Sidebar: React.FC = () => {
     isSearching,
     meetings,
     setMeetings,
+    meetingTags,
     serverAddress
   } = useSidebar();
 
@@ -65,6 +68,7 @@ const Sidebar: React.FC = () => {
   const { betaFeatures } = useConfig();
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['meetings']));
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [showModelSettings, setShowModelSettings] = useState(false);
   const [modelConfig, setModelConfig] = useState<ModelConfig>({
     provider: 'ollama',
@@ -318,6 +322,31 @@ const Sidebar: React.FC = () => {
         .filter((item): item is SidebarItem => item !== undefined); // Type-safe filter
     }
   }, [sidebarItems, searchQuery, searchResults, expandedFolders]);
+
+  // Only count tags of meetings that still exist
+  const availableTags = useMemo(
+    () => listTags(meetings.map(meeting => meetingTags[meeting.id] ?? [])),
+    [meetings, meetingTags]
+  );
+  // A selected tag disappears once its last meeting loses it
+  const activeTags = useMemo(
+    () => selectedTags.filter(tag => availableTags.some(available => available.name === tag)),
+    [selectedTags, availableTags]
+  );
+
+  // Tag filter, applied on top of the search results
+  const visibleSidebarItems = useMemo(() => {
+    if (activeTags.length === 0) return filteredSidebarItems;
+    return filteredSidebarItems.map(folder => folder.children
+      ? { ...folder, children: folder.children.filter(item => matchesTags(meetingTags[item.id], activeTags)) }
+      : folder);
+  }, [filteredSidebarItems, activeTags, meetingTags]);
+
+  const toggleTag = (tag: string) => {
+    setSelectedTags(activeTags.includes(tag)
+      ? activeTags.filter(active => active !== tag)
+      : [...activeTags, tag]);
+  };
 
 
   const handleDelete = async (itemId: string) => {
@@ -644,6 +673,19 @@ const Sidebar: React.FC = () => {
                 )}
               </div>
 
+              {isMeetingItem && (meetingTags[item.id]?.length ?? 0) > 0 && (
+                <div className="mt-1 ml-8 flex flex-wrap gap-1">
+                  {meetingTags[item.id].map(tag => (
+                    <span
+                      key={tag}
+                      className="max-w-full truncate rounded-full bg-gray-100 px-2 py-0.5 text-xs font-normal text-gray-600"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+
               {/* Show transcript match snippet if available */}
               {hasTranscriptMatch && (
                 <div className="mt-1 ml-8 text-xs text-gray-500 bg-yellow-50 p-1.5 rounded border border-yellow-100 line-clamp-2">
@@ -757,10 +799,22 @@ const Sidebar: React.FC = () => {
               </div>
             )}
 
+            {!isCollapsed && availableTags.length > 0 && (
+              <TagFilter
+                tags={availableTags}
+                selected={activeTags}
+                onToggle={toggleTag}
+                onClear={() => setSelectedTags([])}
+              />
+            )}
+
             {/* Scrollable meeting items */}
             {!isCollapsed && (
               <div className="flex-1 overflow-y-auto custom-scrollbar min-h-0">
-                {filteredSidebarItems
+                {activeTags.length > 0 && !visibleSidebarItems.some(item => item.children?.length) && (
+                  <p className="mx-3 px-3 py-2 text-sm text-gray-500">No meetings match this filter</p>
+                )}
+                {visibleSidebarItems
                   .filter(item => item.type === 'folder' && expandedFolders.has(item.id) && item.children)
                   .map(item => (
                     <div key={`${item.id}-children`} className="mx-3">

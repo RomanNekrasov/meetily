@@ -10,6 +10,7 @@ use crate::{
         models::MeetingModel,
         repositories::{
             meeting::MeetingsRepository, setting::SettingsRepository,
+            tag::{normalize_tag, TagsRepository, MAX_TAG_CHARS},
             transcript::TranscriptsRepository,
         },
     },
@@ -387,6 +388,58 @@ pub async fn api_get_meetings<R: Runtime>(
             Err(e.to_string())
         }
     }
+}
+
+/// All meeting tags, keyed by meeting id
+#[tauri::command]
+pub async fn api_get_meeting_tags(
+    state: tauri::State<'_, AppState>,
+) -> Result<HashMap<String, Vec<String>>, String> {
+    TagsRepository::get_all(state.db_manager.pool())
+        .await
+        .map_err(|e| format!("Failed to load tags: {}", e))
+}
+
+/// Adds a tag to a meeting and returns the meeting's updated tags
+#[tauri::command]
+pub async fn api_add_meeting_tag(
+    state: tauri::State<'_, AppState>,
+    meeting_id: String,
+    tag: String,
+) -> Result<Vec<String>, String> {
+    let tag = normalize_tag(&tag)
+        .ok_or_else(|| format!("A tag must have between 1 and {} characters", MAX_TAG_CHARS))?;
+    let pool = state.db_manager.pool();
+
+    match TagsRepository::add(pool, &meeting_id, &tag).await {
+        Ok(true) => TagsRepository::get_for_meeting(pool, &meeting_id)
+            .await
+            .map_err(|e| format!("Failed to load tags: {}", e)),
+        Ok(false) => Err("Meeting not found".to_string()),
+        Err(e) => {
+            log_error!("Failed to add tag to meeting {}: {}", meeting_id, e);
+            Err(format!("Failed to add tag: {}", e))
+        }
+    }
+}
+
+/// Removes a tag from a meeting and returns the meeting's updated tags
+#[tauri::command]
+pub async fn api_remove_meeting_tag(
+    state: tauri::State<'_, AppState>,
+    meeting_id: String,
+    tag: String,
+) -> Result<Vec<String>, String> {
+    let pool = state.db_manager.pool();
+    TagsRepository::remove(pool, &meeting_id, &tag)
+        .await
+        .map_err(|e| {
+            log_error!("Failed to remove tag from meeting {}: {}", meeting_id, e);
+            format!("Failed to remove tag: {}", e)
+        })?;
+    TagsRepository::get_for_meeting(pool, &meeting_id)
+        .await
+        .map_err(|e| format!("Failed to load tags: {}", e))
 }
 
 #[tauri::command]
